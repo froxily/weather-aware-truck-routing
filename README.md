@@ -2,6 +2,8 @@
 
 A React and Django web app that helps a truck driver choose the safest of three routes, based on weather, load weight and travel time.
 
+**Live app:** https://weather-aware-truck-routing-puce.vercel.app
+
 ![A storm on the New England coast: the app recommends the inland route](docs/screenshot.png)
 
 The driver enters an origin, a destination, a departure time and a load weight. The app then:
@@ -47,6 +49,8 @@ docker build -t truck-routing .
 docker run -p 8000:8000 truck-routing
 ```
 
+**Hosting.** The live app runs on Vercel. `vercel.json` sets up two services: the React site, and the Django API under `/api/`. The only setting it needs is `DJANGO_ALLOWED_HOSTS`.
+
 **Tests and checks:**
 
 ```
@@ -77,6 +81,7 @@ cd frontend && npm test && npm run lint && npm run build
 | Several conditions at one checkpoint | The worst one sets the level | A calm wind does not make heavy snow safer |
 | Miles at a risk level | A checkpoint speaks for the road halfway to each neighbour | The miles add up to the exact route length |
 | Average risk | Low is 0 and No Travel is 4, weighted by miles, to two decimals | The ranking compares the same number the driver sees |
+| Balancing risk and time | Average risks within 0.05 count as equal, so the shorter trip wins. Severe and High miles are always strict | Otherwise a trip 16 hours longer can win on 0.01 against 0.02 |
 | "Wind" | Sustained wind. Gusts are shown but do not set the level | The table gives one wind value, and forecasts call sustained wind "wind speed" |
 | "Rain" | Steady rain plus showers | The weather service reports them separately |
 | Travel time | Includes legal rest: 30 minutes after 8 hours of driving and 10 hours after 11 hours. It can be turned off | Without rest, arrival times on day two are many hours wrong, and so is the weather |
