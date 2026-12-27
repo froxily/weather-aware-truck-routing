@@ -18,8 +18,9 @@ class RouteSummary:
     can_travel: bool
 
 
-# Compared from left to right. The first one that differs decides.
-CRITERIA = ("no_travel_miles", "severe_miles", "high_miles", "average_risk", "travel_minutes")
+# Averages this close count as equal, so time decides. Without this, a route 16 hours longer
+# could win on 0.01 against 0.02. A gap of 0.05 is one risk level on 5% of the trip.
+CLOSE_AVERAGE_RISK = 0.05
 
 
 @dataclass(frozen=True)
@@ -47,29 +48,51 @@ def summarize(stretches: list[tuple[RiskLevel, float]], travel_minutes: float) -
     )
 
 
-def rank_key(summary: RouteSummary) -> tuple:
-    miles = summary.miles_by_level
-    return (
-        miles[RiskLevel.NO_TRAVEL],
-        miles[RiskLevel.SEVERE],
-        miles[RiskLevel.HIGH],
-        summary.average_risk,
-        summary.travel_minutes,
-    )
-
-
 def recommend(summaries: list[RouteSummary]) -> Recommendation:
-    def key(i: int) -> tuple:
-        return (not summaries[i].can_travel, *rank_key(summaries[i]))
+    left = list(range(len(summaries)))
+    order = []
+    while left:
+        best = _best(left, summaries)
+        order.append(best)
+        left.remove(best)
+    return Recommendation(order[0] if summaries[order[0]].can_travel else None, tuple(order))
 
-    order = tuple(sorted(range(len(summaries)), key=key))
-    return Recommendation(order[0] if summaries[order[0]].can_travel else None, order)
+
+def _best(routes: list[int], summaries: list[RouteSummary]) -> int:
+    """The fastest of the routes that are as safe as the safest one."""
+
+    def dangerous_miles(i: int) -> tuple:
+        miles = summaries[i].miles_by_level
+        return (
+            not summaries[i].can_travel,
+            miles[RiskLevel.NO_TRAVEL],
+            miles[RiskLevel.SEVERE],
+            miles[RiskLevel.HIGH],
+        )
+
+    fewest = min(map(dangerous_miles, routes))
+    safest = [i for i in routes if dangerous_miles(i) == fewest]
+    lowest = min(summaries[i].average_risk for i in safest)
+    close = [i for i in safest if _same_risk(summaries[i].average_risk, lowest)]
+    return min(close, key=lambda i: (summaries[i].travel_minutes, summaries[i].average_risk))
+
+
+def _same_risk(a: float, b: float) -> bool:
+    return round(abs(a - b), 2) <= CLOSE_AVERAGE_RISK
 
 
 def deciding_criterion(winner: RouteSummary, other: RouteSummary) -> str | None:
     """The first criterion where two routes differ, or None if they are equal."""
-    pairs = zip(CRITERIA, rank_key(winner), rank_key(other), strict=True)
-    return next((name for name, mine, theirs in pairs if mine != theirs), None)
+    for name, level in (
+        ("no_travel_miles", RiskLevel.NO_TRAVEL),
+        ("severe_miles", RiskLevel.SEVERE),
+        ("high_miles", RiskLevel.HIGH),
+    ):
+        if winner.miles_by_level[level] != other.miles_by_level[level]:
+            return name
+    if not _same_risk(winner.average_risk, other.average_risk):
+        return "average_risk"
+    return "travel_minutes" if winner.travel_minutes != other.travel_minutes else None
 
 
 def explain(names: list[str], summaries: list[RouteSummary], result: Recommendation) -> str:
@@ -109,7 +132,8 @@ def explain(names: list[str], summaries: list[RouteSummary], result: Recommendat
             )
         case "travel_minutes":
             mine, theirs = _hours(winner.travel_minutes), _hours(other.travel_minutes)
-            return f"The weather risk is equal, so the shorter trip wins: {mine} against {theirs}."
+            same = "equal" if winner.average_risk == other.average_risk else "about the same"
+            return f"The weather risk is {same}, so the shorter trip wins: {mine} against {theirs}."
     return f"It scores the same as {name} on every measure."
 
 
